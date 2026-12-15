@@ -91,9 +91,27 @@ def _rm_commands(match: re.Match[str], request: GuardRequest) -> tuple[str, ...]
     )
 
 
-def normalize_command(command: str) -> str:
-    command = re.sub(r"(?<![\w.-])(?:[A-Za-z]:[\\/]|/)(?:[^\s'\";&|]+[\\/])+(?=(?:rm|git|docker|kubectl|terraform|mkfs)(?:\.exe)?\b)", "", command, flags=re.IGNORECASE)
+_GUARDED_PROGRAM = r"(?:rm|git|docker|kubectl|terraform|mkfs)"
+_PATH_TEXT = r"[^\s'\";&|]"
+# Scan to the last matching separator in one pass, including repeated separators.
+# On a miss, consume the whole candidate so each HTML closing tag or Base64
+# slash cannot restart the search over the remainder of the same string.
+_COMMAND_PATH = re.compile(
+    rf"(?<![\w.-])(?:[A-Za-z]:[\\/]|/)"
+    rf"(?:(?P<prefix>{_PATH_TEXT}+[\\/])(?={_GUARDED_PROGRAM}(?:\.exe)?\b)|{_PATH_TEXT}*)",
+    re.IGNORECASE,
+)
+
+
+def normalize_command(command: str, *, strip_executable_suffix: bool = False) -> str:
+    command = _COMMAND_PATH.sub(lambda m: "" if m["prefix"] else m[0], command)
     command = re.sub(r"(?P<separator>^|[;&|]\s*)(?:(?:sudo|command|nohup)\s+)*(?:env(?:\s+\w+=\S+)*\s+)?(?:busybox\s+)?", lambda match: match.group("separator"), command, flags=re.IGNORECASE)
+    if strip_executable_suffix:
+        # Preserve .exe in arguments, especially targets used in remediation.
+        command = re.sub(
+            rf"(^|[;&|]\s*)({_GUARDED_PROGRAM})\.exe(?=\s|[;&|]|$)",
+            r"\1\2", command, flags=re.IGNORECASE | re.MULTILINE,
+        )
     command = re.sub(r"\bgit\s+(?:-C\s+\S+\s+)+", "git ", command, flags=re.IGNORECASE)
     command = re.sub(r"\brm\s+--recursive\s+--force\b|\brm\s+--force\s+--recursive\b", "rm -rf", command, flags=re.IGNORECASE)
     command = re.sub(r"\bgit\s+clean\s+(?:--force|-f)\s+(?:--directories|-d)\b", "git clean -fd", command, flags=re.IGNORECASE)
@@ -142,7 +160,7 @@ class BuiltinGuardProvider:
         return list(grouped.values())
 
     def inspect(self, request: GuardRequest) -> GuardResult:
-        command = normalize_command(request.command or "")
+        command = normalize_command(request.command or "", strip_executable_suffix=True)
         embedded = self._embedded_python(command)
         if embedded:
             nested = self.inspect(GuardRequest(request.tool_name, request.arguments, embedded, request.working_directory, request.host, request.platform))
