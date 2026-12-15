@@ -10,7 +10,34 @@ from command_guard import (
     GuardRequest,
     GuardService,
     SecretRedactor,
+    normalize_command,
 )
+
+
+@pytest.mark.parametrize("prefix", ["/usr/local/bin/", "/usr//bin/", "C:\\tools\\bin\\", "D:/tools\\\\bin/"])
+@pytest.mark.parametrize(("program", "args", "rule"), [
+    ("rm", "-rf ./data", "filesystem.rm-recursive-force"),
+    ("git", "reset --hard", "git.reset-hard"),
+    ("docker", "system prune", "docker.system-prune"),
+    ("kubectl", "delete ns demo", "kubernetes.delete-namespace"),
+    ("terraform", "destroy", "terraform.destroy"),
+    ("mkfs", "/dev/example", "filesystem.format"),
+])
+def test_guarded_program_paths(prefix, program, args, rule):
+    executable = program + (".EXE" if ":" in prefix else "")
+    command = f"sudo {prefix}{executable} {args}"
+    assert normalize_command(command) == f"{executable} {args}"
+    result = BuiltinGuardProvider().inspect(GuardRequest("run_command", {}, command))
+    assert result.decision == "deny"
+    assert result.rule_id == rule
+
+
+@pytest.mark.parametrize("target", ["./git.exe", "docker.exe", "terraform.exe.backup"])
+def test_executable_suffix_is_preserved_in_remediation(target):
+    command = f"true && C:\\tools\\rm.exe -rf {target}"
+    result = BuiltinGuardProvider().inspect(GuardRequest("run_command", {}, command))
+    assert result.decision == "deny"
+    assert result.remediation.commands[-1] == f"rm -rf {target}"
 
 
 @pytest.mark.parametrize(("command", "rule"), [
