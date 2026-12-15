@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.42](https://github.com/spelcc/gate/compare/v0.1.41...v0.1.42) (2026-12-15)
+
+
+### Fixed
+
+* prevent command guard stalls on HTML and Base64 payloads ([7c7199a](https://github.com/spelcc/gate/commit/7c7199ad65349106147147dbbf3af2cdf1bc5674))
+
 ## [0.1.41](https://github.com/spelcc/gate/compare/v0.1.40...v0.1.41) (2026-08-30)
 
 
